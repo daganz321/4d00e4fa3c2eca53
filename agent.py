@@ -152,7 +152,7 @@ async def ai_agent_client(websocket_url):
                 
                 if( jsonMessage['type'] == "done" or tryNum >= 1000 ):
                     doneCode = True
-                    return 'done'
+                    return 1
                 try:
                     checkPointData = []
                     if(jsonMessage['type'] == "challenge"):
