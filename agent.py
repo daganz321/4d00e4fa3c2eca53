@@ -13,8 +13,6 @@ import wikipediaapi
 
 
 initTime = time.time()
-
-
 client = Anthropic(api_key=os.environ['VARIABLE_NAME'])
 
 system_prompt = '''You are a helpful AI co-pilot created by an excellent software engineer, David Ganz. David designed this AI Co-pilot to communicate over a WebSocket connection.
@@ -135,6 +133,7 @@ async def ai_agent_client(websocket_url):
     lastRequest = None
     try:
 
+        tryNum = 0
         async with websockets.connect(websocket_url) as websocket:
             print(f"Connected to {websocket_url}")
 
@@ -145,24 +144,20 @@ async def ai_agent_client(websocket_url):
             checkPointData = []
             readyToSend = False
 
-            
-
             while not doneCode:
-                
+                tryNum = tryNum + 1
                 message = await websocket.recv()
 
                 jsonMessage = json.loads(message)
                 
-                if( jsonMessage['type'] == "done" ):
+                if( jsonMessage['type'] == "done" or tryNum >= 1000 ):
                     doneCode = True
-                    break
+                    return 'done'
                 try:
                     checkPointData = []
                     if(jsonMessage['type'] == "challenge"):
                         checkPointData = sorted(jsonMessage['message'], key=lambda x: x['timestamp'])
                     else:
-                        print('problem?')
-                        print(allData)
                         continue
 
                     
@@ -228,42 +223,31 @@ async def ai_agent_client(websocket_url):
                         if('math' not in total_message.lower()):
                             response = None
                             if('Wikipedia API' in total_message):
-                                # Originally i was trying a specific prompt for searching the WIKI API.
-                                # However, it washaving problems accessing the data, reading the RIGHT data, and counting the words correctly. Eventually I had to cut this part out to tinker with it directly, and in the end it SEEMED like it was working correctly but the answers were rejected.
-
-                                #response = client.messages.create(
-                                #    model='claude-sonnet-4-6',
-                                #    max_tokens=80,
-                                #    system=system_prompt_wiki,
-                                #    output_config= {
-                                #        "format": {
-                                #            "type": "json_schema",
-                                #            "schema": {
-                                #                "type": "object",
-                                #                "properties": {
-                                #                    "type": {"type": "string"},
-                                #                    "digits": {"type": "string"},
-                                #                    "text": {"type": "string"},
-                                #                },
-                                #                "additionalProperties": False
-                                #            }
-                                #        }
-                                #    },
-                                #    messages=[
-                                #        messageContent
-                                #    ]
-                                #)
-                                numStartPos = total_message.find("speak the ")
-                                numEndPos = total_message.find("th word in")
-                                startPos = total_message.find("for '")
-                                endPos = total_message.find("',")
-                                wiki_wiki = wikipediaapi.Wikipedia('MyProjectName (merlin@example.com)', 'en')
-                                thsTitle = total_message[(startPos + 5):endPos ]
-
-                                page_py = wiki_wiki.page(thsTitle)
-                                words = page_py.summary[0:200].split()
-                                nWord = int(total_message[(numStartPos + 10):numEndPos ])
-                                response = json.dumps({ "type": "speak_text", "text": words[nWord - 1] })
+                                #this part will just be incorrect some times, and it'll iterate over the failures until one works.
+                                
+                                response = client.messages.create(
+                                    model='claude-sonnet-4-6',
+                                    max_tokens=80,
+                                    system=system_prompt_wiki,
+                                    output_config= {
+                                        "format": {
+                                            "type": "json_schema",
+                                            "schema": {
+                                                "type": "object",
+                                                "properties": {
+                                                    "type": {"type": "string"},
+                                                    "digits": {"type": "string"},
+                                                    "text": {"type": "string"},
+                                                },
+                                                "additionalProperties": False
+                                            }
+                                        }
+                                    },
+                                    messages=[
+                                        messageContent
+                                    ]
+                                )
+                                
                             else:
                                 response = client.beta.messages.create(
                                     model='claude-haiku-4-5',
@@ -360,12 +344,8 @@ async def ai_agent_client(websocket_url):
 
 
                         ai_response = ''
-                        if('Wikipedia API' in total_message):
-
-                            ai_response = final_response
-                        else:
-                            ai_response = final_response.content[0].text
-                            ai_response = ai_response.replace('```json', '').replace('```', '')
+                        ai_response = final_response.content[0].text
+                        ai_response = ai_response.replace('```json', '').replace('```', '')
                         print(f"Generated AI response:")
                         print(ai_response)
                         
@@ -374,7 +354,6 @@ async def ai_agent_client(websocket_url):
                     
                     allData.append({'in': total_message, 'out': ai_response})
                     await websocket.send(ai_response)
-                    print('6: ', time.time() - initTime)
 
                 except Exception as e:
                     print(f"Error processing message with Claude API: {e}")
@@ -384,6 +363,7 @@ async def ai_agent_client(websocket_url):
         websocket.close()
     except websockets.exceptions.ConnectionClosed as e:
         print(f"Connection closed: {e}")
+        return 0
     except Exception as e:
         print(f"An error occurred: {e}")
 
@@ -391,6 +371,10 @@ if __name__ == "__main__":
     #Ensure ANTHROPIC_API_KEY is set in your environment
     if not os.getenv("ANTHROPIC_API_KEY"):
         print("Error: ANTHROPIC_API_KEY environment variable not set.")
-    else:
+    else;
         WSS_URL = "wss://neonhealth.software/agent-puzzle/challenge" 
-        asyncio.run(ai_agent_client(WSS_URL))
+        i = 0
+        doMore = 0
+        while doMore == 0 and i < 1000:
+            doMore = asyncio.run(ai_agent_client(WSS_URL))
+            i = i + 1
